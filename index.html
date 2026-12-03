@@ -123,6 +123,9 @@ hr{border:none;border-top:1px solid var(--line);margin:16px 0}
   <button data-v="wrong" onclick="go('wrong')"><span class="ti">✕</span>错题本</button>
   <button data-v="me" onclick="go('me')"><span class="ti">☰</span>我的</button>
 </nav>
+<script src="vendor/mammoth.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
 <script>
 'use strict';
 var SKEY='xiaoan_quiz_state_v1', BKEY='xiaoan_quiz_banks_local_v1';
@@ -144,7 +147,7 @@ function pad(n){return n<10?'0'+n:''+n}
 
 function initState(){
   state.answers=state.answers||{}; state.wrong=state.wrong||{}; state.fav=state.fav||{};
-  state.notes=state.notes||{}; state.progress=state.progress||{}; state.exam=state.exam||null;
+  state.progress=state.progress||{}; state.exam=state.exam||null; delete state.notes;
 }
 async function init(){
   initState();
@@ -155,10 +158,13 @@ async function init(){
       try{var r2=await fetch('banks.json',{cache:'no-store'});DATA=await r2.json()}catch(e2){}
     }
   }
-  ALL=[];BYID={};
-  DATA.banks.forEach(function(b){(b.questions||[]).forEach(function(q){if(!q.id)q.id=b.id+'_'+(q.num||ALL.length+1);q.bank=b.id;ALL.push(q);BYID[q.id]=q})});
+  rebuildData();
   document.getElementById('topsub').textContent='长期照护师理论考试 · 共 '+ALL.length+' 题 · 免登录';
   render();
+}
+function rebuildData(){
+  ALL=[];BYID={};
+  DATA.banks.forEach(function(b){(b.questions||[]).forEach(function(q){if(!q.id)q.id=b.id+'_'+(q.num||ALL.length+1);q.bank=b.id;ALL.push(q);BYID[q.id]=q})});
 }
 function go(v){
   view=v;showCard=false;
@@ -208,7 +214,7 @@ function startPractice(bankId){
   view='practice';render();window.scrollTo(0,0);
 }
 function resetBankProgress(id){
-  if(!confirm('确定重置这个题库的刷题进度吗？错题、收藏和备注不会删除。'))return;
+  if(!confirm('确定重置这个题库的刷题进度吗？错题和收藏不会删除。'))return;
   state.progress[id]=0;save();render();
 }
 function viewPractice(){
@@ -246,7 +252,6 @@ function practiceAnswer(id,val){
 }
 function retryQuestion(id){delete state.answers[id];delete state.wrong[id];save();render()}
 function toggleFav(id){if(state.fav[id])delete state.fav[id];else state.fav[id]=Date.now();save();render()}
-function saveNote(id,v){state.notes[id]=v;save()}
 
 function questionCard(q,mode){
   var rec=mode==='exam'?(state.exam&&state.exam.answers[q.id]?{chosen:state.exam.answers[q.id]}:null):state.answers[q.id];
@@ -274,7 +279,7 @@ function questionCard(q,mode){
   var h='<div class="card"><div class="stem">'+esc(q.stem)+'</div>'+opts;
   if(answered&&mode!=='exam'){
     var ok=String(chosen)===String(q.answer);
-    var exp=q.explanation||('原资料未提供解析。参考答案：'+ansText(q,q.answer)+'。可在下方备注记录你的理解。');
+    var exp=q.explanation||('原资料未提供解析。参考答案：'+ansText(q,q.answer)+'。');
     h+='<div class="feedback '+(ok?'ok':'bad')+'"><span class="lbl">'+(ok?'✓ 回答正确':'✕ 回答错误')+'</span>'+
       '<div>你的答案：'+esc(ansText(q,chosen))+'　正确答案：'+esc(ansText(q,q.answer))+'</div>'+
       '<div class="explain"><b>解析：</b>'+esc(exp)+'</div></div>';
@@ -282,8 +287,6 @@ function questionCard(q,mode){
       '<button class="btn-sm '+(state.fav[q.id]?'btn-primary':'')+'" onclick="toggleFav(\''+esc(q.id)+'\')">'+(state.fav[q.id]?'★ 已收藏':'☆ 收藏本题')+'</button>'+
       '<button class="btn-sm" onclick="retryQuestion(\''+esc(q.id)+'\')">重新作答</button>'+
       '<span class="muted small">来源：'+esc(bankName(q.bank))+'</span></div>';
-    h+='<label for="note_'+esc(q.id)+'">我的备注（自动保存）</label>'+
-      '<textarea id="note_'+esc(q.id)+'" onchange="saveNote(\''+esc(q.id)+'\',this.value)" placeholder="写下易错点、记忆口诀……">'+esc(state.notes[q.id]||'')+'</textarea>';
   }
   h+='</div>';return h;
 }
@@ -293,7 +296,7 @@ function viewExam(){
   if(!e||!e.ids||!e.ids.length){
     return '<div class="card hero"><h2>模拟考试</h2><p>从全部题库随机抽取 100 题：80 道选择题 + 20 道判断题。</p></div>'+
       '<div class="card"><h3>考试说明</h3><p class="small">1. 答题时不显示对错，交卷后统一出成绩和解析。</p>'+
-      '<p class="small">2. 做错的题自动进入错题本，答对答错都能查看解析并写备注。</p>'+
+      '<p class="small">2. 做错的题自动进入错题本，答对答错都能查看解析。</p>'+
       '<p class="small">3. 中途退出不丢失，再次进入可继续作答。</p>'+
       '<p class="small">4. 无需登录，进度保存在本机浏览器。</p>'+
       '<button class="btn-primary" style="width:100%;margin-top:14px" onclick="startExam()">开始模拟考试</button></div>';
@@ -357,8 +360,7 @@ function viewExamResult(){
       '<span class="tag'+(ok?'':' j')+'" style="'+(ok?'background:var(--okbg);color:var(--ok)':'')+'">'+(ok?'正确':(v==null?'未答':'错误'))+'</span></div>'+
       '<div class="stem">'+esc(q.stem)+'</div>'+
       '<div class="answerline">你的答案：<b class="'+(ok?'ok':'bad')+'">'+esc(ansText(q,v))+'</b>　正确答案：<b>'+esc(ansText(q,q.answer))+'</b></div>'+
-      '<div class="explain"><b>解析：</b>'+esc(exp)+'</div>'+
-      '<label>我的备注</label><textarea onchange="saveNote(\''+esc(q.id)+'\',this.value)" placeholder="写下易错点">'+esc(state.notes[q.id]||'')+'</textarea></div>';
+      '<div class="explain"><b>解析：</b>'+esc(exp)+'</div></div>';
   });
   h+='</div><button class="btn-primary" style="width:100%" onclick="startExam()">再考一次</button>';
   return h;
@@ -373,12 +375,11 @@ function reviewList(mode){
   ids.forEach(function(id){
     var q=BYID[id];if(!q)return;
     var rec=state.answers[id],v=rec?rec.chosen:null,ok=String(v)===String(q.answer);
-    var exp=q.explanation||('原资料未提供解析。参考答案：'+ansText(q,q.answer)+'。可在下方备注记录你的理解。');
+    var exp=q.explanation||('原资料未提供解析。参考答案：'+ansText(q,q.answer)+'。');
     h+='<div class="card"><div class="between"><span class="tag'+(q.type==='judge'?' j':'')+'">'+(q.type==='judge'?'判断题':'单选题')+'</span>'+
       '<span class="muted small">'+esc(bankName(q.bank))+'</span></div><div class="stem">'+esc(q.stem)+'</div>'+
       '<div class="answerline">'+(v!=null?'你的答案：<b class="'+(ok?'ok':'bad')+'">'+esc(ansText(q,v))+'</b>　':'')+'正确答案：<b>'+esc(ansText(q,q.answer))+'</b></div>'+
       '<div class="explain"><b>解析：</b>'+esc(exp)+'</div>'+
-      '<label>我的备注</label><textarea onchange="saveNote(\''+esc(q.id)+'\',this.value)" placeholder="写下易错点">'+esc(state.notes[q.id]||'')+'</textarea>'+
       '<div class="row wrap" style="margin-top:10px">'+
       (mode==='wrong'?'<button class="btn-sm btn-ok" onclick="removeWrong(\''+esc(q.id)+'\')">✓ 已掌握，移除</button>':
         '<button class="btn-sm" onclick="toggleFav(\''+esc(q.id)+'\')">取消收藏</button>')+
@@ -390,7 +391,7 @@ function removeWrong(id){delete state.wrong[id];save();render()}
 function viewWrong(){return '<div class="card tight"><div class="between"><h2 style="margin:0">错题回顾</h2>'+
   '<button class="btn-sm" onclick="clearWrong()">清空错题</button></div><p class="muted small" style="margin:4px 0 0">共 '+wrongCount()+' 题 · 顺序刷题和模拟考试的错题都在这里</p></div>'+reviewList('wrong')}
 function viewFav(){return '<div class="card tight"><h2 style="margin:0">我的收藏</h2><p class="muted small" style="margin:4px 0 0">共 '+favCount()+' 题 · 模糊不清的题可标记收藏</p></div>'+reviewList('fav')}
-function clearWrong(){if(confirm('确定清空全部错题吗？备注和收藏会保留。')){state.wrong={};save();render()}}
+function clearWrong(){if(confirm('确定清空全部错题吗？收藏会保留。')){state.wrong={};save();render()}}
 
 function viewMe(){
   var h='<div class="card"><h2>学习统计</h2><div class="grid">'+
@@ -398,51 +399,166 @@ function viewMe(){
     '<div class="stat"><b>'+correctCount()+'</b><span>答对次数</span></div>'+
     '<div class="stat"><b>'+wrongCount()+'</b><span>当前错题</span></div>'+
     '<div class="stat"><b>'+favCount()+'</b><span>收藏题目</span></div></div></div>';
-  h+='<div class="card"><h2>题库管理</h2><p class="small muted">当前题库版本：'+esc(DATA.version||'—')+'　共 '+DATA.banks.length+' 个题库 / '+ALL.length+' 题</p>'+
-    '<label for="importFile">选择题库 JSON 文件</label><input type="file" id="importFile" accept=".json,application/json">'+
-    '<label for="adminCode">云端更新口令（更新所有人的题库时填写）</label><input type="password" id="adminCode" placeholder="留空则只导入到本机">'+
-    '<div class="row wrap" style="margin-top:12px"><button class="btn-primary" onclick="doImport(true)">更新云端题库</button>'+
-    '<button onclick="doImport(false)">仅导入本机</button><button onclick="exportBanks()">导出当前题库</button></div>'+
-    '<p class="muted small" style="margin-top:10px">Excel/Word/PDF 需先整理为 JSON 题库格式；格式示例可在「导出当前题库」中获得。</p>'+
-    (localStorage.getItem(BKEY)?'<p><button class="btn-sm" onclick="dropLocalBanks()">恢复云端题库（清除本机覆盖）</button></p>':'')+
+  h+='<div class="card"><h2>题库导入</h2><p class="small muted">支持 Word（.docx）、PDF、Excel（.xlsx/.xls）、CSV，可一次选择多个文件。</p>'+
+    '<p class="small">导入后直接生成题库，题库名称与导入文件名完全一致；同名文件再次导入会覆盖旧题库。</p>'+
+    '<p class="small muted">PDF 需含可识别文字层；扫描件、图片版 PDF 暂不支持文字识别。Word 建议使用 .docx。</p>'+
+    '<label for="importFile">选择题库文件</label><input type="file" id="importFile" multiple accept=".docx,.pdf,.xlsx,.xls,.csv">'+
+    '<button class="btn-primary" style="width:100%;margin-top:12px" onclick="doImport()">开始导入并生成题库</button>'+
+    '<div id="importStatus" class="muted small" style="margin-top:10px">当前共 '+DATA.banks.length+' 个题库 / '+ALL.length+' 题</div>'+
+    (localStorage.getItem(BKEY)?'<p><button class="btn-sm" onclick="dropLocalBanks()">清除本机导入，恢复云端题库</button></p>':'')+
     '</div>';
-  h+='<div class="card"><h2>数据说明</h2><p class="small">无需登录。刷题进度、错题、收藏、备注保存在当前手机浏览器；清理浏览器数据会丢失。</p>'+
+  h+='<div class="card"><h2>数据说明</h2><p class="small">无需登录。刷题进度、错题、收藏保存在当前手机浏览器；导入题库也保存在本机。清理浏览器数据会丢失。</p>'+
     '<button class="btn-bad btn-sm" onclick="resetAll()">清空本机全部进度</button></div>';
   return h;
 }
-function dropLocalBanks(){if(!confirm('清除本机题库覆盖，恢复云端题库？'))return;localStorage.removeItem(BKEY);init()}
-function resetAll(){if(!confirm('确定清空本机所有进度、错题、收藏和备注吗？'))return;localStorage.removeItem(SKEY);state={};initState();save();view='home';render()}
-function exportBanks(){
-  var blob=new Blob([JSON.stringify(DATA,null,2)],{type:'application/json'});
-  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='小安刷题题库.json';a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href)},1000);
+function dropLocalBanks(){if(!confirm('清除本机导入的题库，恢复云端题库？'))return;localStorage.removeItem(BKEY);init()}
+function resetAll(){if(!confirm('确定清空本机所有进度、错题和收藏吗？'))return;localStorage.removeItem(SKEY);state={};initState();save();view='home';render()}
+function setImportStatus(s){var el=document.getElementById('importStatus');if(el)el.textContent=s}
+function normAns(a){
+  a=String(a==null?'':a).trim();
+  if(/^(true|正确|对|√|✓|是)$/i.test(a))return 'true';
+  if(/^(false|错误|错|×|x|否)$/i.test(a))return 'false';
+  a=a.replace(/^【答案】|^参考答案[：:]?/,'').replace(/[。．，,]/g,'').trim().toUpperCase();
+  return a;
 }
-async function doImport(cloud){
-  var f=document.getElementById('importFile').files[0];
-  if(!f){alert('请先选择 JSON 题库文件');return}
-  try{
-    var txt=await f.text(),d=JSON.parse(txt);
-    if(Array.isArray(d))d={app:'小安刷题',version:'导入',banks:d};
-    if(!d.banks||!d.banks.length)throw new Error('缺少 banks 数组');
-    d.banks.forEach(function(b){if(!b.id||!b.name||!Array.isArray(b.questions))throw new Error('题库格式不正确')});
-    if(cloud){
-      var code=document.getElementById('adminCode').value.trim();
-      if(!code){alert('更新云端题库需要填写口令');return}
+function trimQuestionBlock(raw){
+  var s=String(raw||''),re=/(?:^|\n)\s*(?:\(\s*\)\s*)?\d+\s*[.．、]/g,m,last=-1;
+  while((m=re.exec(s)))last=m.index;
+  return last>=0?s.slice(last).trim():s;
+}
+function parseChoiceBlock(raw){
+  var text=String(raw).replace(/\s+/g,' ').trim();
+  text=text.replace(/^.*?一、选择题\s*/,'');
+  text=text.replace(/^\s*\d+\s*[.．、，,]\s*/,'');
+  var am=/A\s*(?:[.．。、，,：:]|(?=[0-9\u4e00-\u9fff]))/.exec(text);
+  if(!am)return null;
+  var stem=text.slice(0,am.index).replace(/\s+/g,'');
+  var rest=text.slice(am.index+am[0].length),marks=[],re=/([B-D])\s*[.．。、，,：:]?\s*/g,m;
+  while((m=re.exec(rest))){var L=m[1].toUpperCase(),expected='BCD'[marks.length];if(expected&&L===expected)marks.push(m)}
+  var opts=[],start=0;
+  marks.forEach(function(x){var v=rest.slice(start,x.index).replace(/\s+/g,' ').trim();if(v)opts.push(v);start=x.index+x[0].length});
+  var tail=rest.slice(start).replace(/\s+/g,' ').trim();if(tail)opts.push(tail);
+  if(stem.length<4||opts.length<2)return null;
+  return {stem:stem,options:opts};
+}
+function parseJudgeBlock(raw){
+  var joined=String(raw).replace(/\s+/g,'').replace(/^.*?二、判断题/,'');
+  var m=joined.match(/^\(\)?(\d+)[,，、.．:：]?(.*)$/)||joined.match(/^(\d+)[,，、.．:：]?(.*)$/);
+  if(!m||m[2].length<4)return null;
+  return {num:parseInt(m[1],10)||0,stem:m[2]};
+}
+function parseQuestionsFromText(text){
+  text=String(text||'').replace(/\r/g,'').replace(/\u00a0/g,' ');
+  text=text.replace(/参\s*考\s*答\s*案/g,'参考答案').replace(/(\d)\s+(?=\d)/g,'$1');
+  var re=/(?:【答案】|参考答案)\s*[：:]?\s*([A-Da-d]|√|×|x|✓|对|错|正确|错误)/g,marks=[],m;
+  while((m=re.exec(text)))marks.push({index:m.index,end:re.lastIndex,answer:m[1]});
+  var out=[],choiceNum=0,judgeNum=0;
+  for(var i=0;i<marks.length;i++){
+    var start=i?marks[i-1].end:0,block=text.slice(start,marks[i].index);
+    var after=text.slice(marks[i].end,i+1<marks.length?marks[i+1].index:text.length);
+    var answer=normAns(marks[i].answer);
+    block=trimQuestionBlock(block);
+    var hasOptions=/(?:^|[\s(（)）])A\s*(?:[.．。、，,：:]|(?=[0-9\u4e00-\u9fff]))/.test(block)||/^[ \t]*A[ \t]+[\u4e00-\u9fff0-9]/m.test(block);
+    var isChoice=/^[A-D]$/.test(answer)||(hasOptions&&answer!=='true'&&answer!=='false');
+    var parsed=isChoice?parseChoiceBlock(block):parseJudgeBlock(block);if(!parsed)continue;
+    var exp='',em=after.match(/【解析】\s*([\s\S]*)/);
+    if(em){exp=em[1].replace(/\n\s*\d+[.．、][\s\S]*$/,'').replace(/\s+/g,' ').trim()}
+    if(isChoice)choiceNum++;else judgeNum++;
+    out.push({id:'tmp_'+i,bank:'',set:isChoice?'选择题':'判断题',num:isChoice?choiceNum:judgeNum,type:isChoice?'choice':'judge',stem:parsed.stem,options:parsed.options||[],answer:answer,explanation:exp,note:''});
+  }
+  return out;
+}
+async function extractDocx(file){
+  if(typeof mammoth==='undefined')throw new Error('Word解析组件未加载');
+  var buf=await file.arrayBuffer(),res=await mammoth.extractRawText({arrayBuffer:buf});
+  return res.value;
+}
+async function extractPdf(file){
+  if(typeof pdfjsLib==='undefined')throw new Error('PDF解析组件未加载');
+  pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';
+  var pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer(),disableFontFace:true,useSystemFonts:true}).promise,parts=[];
+  for(var p=1;p<=pdf.numPages;p++){
+    var page=await pdf.getPage(p),content=await page.getTextContent(),line='';
+    content.items.forEach(function(item){
+      if(typeof item.str==='string')line+=item.str;
+      if(item.hasEOL){parts.push(line);line=''}else line+=' ';
+    });
+    if(line.trim())parts.push(line);parts.push('\n');
+  }
+  return parts.join('\n');
+}
+function extractExcel(file){
+  return new Promise(function(resolve,reject){
+    if(typeof XLSX==='undefined'){reject(new Error('Excel解析组件未加载'));return}
+    var reader=new FileReader();
+    reader.onload=function(){
       try{
-        var r=await fetch('/api/banks',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({code:code,data:d})});
-        if(!r.ok)throw new Error('云端写入接口不可用');
-        var j=await r.json();
-        localStorage.removeItem(BKEY);alert('云端题库已更新');
-      }catch(e2){
-        localStorage.setItem(BKEY,JSON.stringify(d));
-        alert('当前分享站点不支持在线写入，已改为仅导入本机。如需更新所有人共用的题库，请把新题库发给管理员重新发布。');
-      }
-    }else{
-      localStorage.setItem(BKEY,JSON.stringify(d));alert('已导入到本机');
-    }
-    await init();view='home';render();
-  }catch(e){alert('导入失败：'+(e.message||e))}
+        var wb=XLSX.read(new Uint8Array(reader.result),{type:'array'}),out=[];
+        wb.SheetNames.forEach(function(sn){
+          var rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,defval:''});
+          var hi=-1,map={};
+          for(var i=0;i<Math.min(rows.length,12);i++){
+            var cells=rows[i].map(function(x){return String(x).trim()});
+            var hasQ=cells.some(function(x){return /题目|题干|问题/.test(x)}),hasA=cells.some(function(x){return /答案/.test(x)});
+            if(hasQ&&hasA){
+              hi=i;cells.forEach(function(x,j){
+                if(/题目|题干|问题/.test(x))map.q=j;else if(/题型|类型/.test(x))map.type=j;
+                else if(/^选项?\s*A$/i.test(x)||/^A$/i.test(x))map.A=j;
+                else if(/^选项?\s*B$/i.test(x)||/^B$/i.test(x))map.B=j;
+                else if(/^选项?\s*C$/i.test(x)||/^C$/i.test(x))map.C=j;
+                else if(/^选项?\s*D$/i.test(x)||/^D$/i.test(x))map.D=j;
+                else if(/解析|说明/.test(x))map.exp=j;else if(/答案/.test(x))map.a=j;
+              });break;
+            }
+          }
+          rows.forEach(function(row,r){
+            if(r<=hi)return;var cells=row.map(function(x){return String(x).trim()});if(!cells.some(Boolean))return;
+            var stem='',ans='',opts=[],exp='',type='';
+            if(hi>=0){
+              stem=cells[map.q]||'';ans=cells[map.a]||'';type=cells[map.type]||'';
+              ['A','B','C','D'].forEach(function(k){if(map[k]!=null&&cells[map[k]])opts.push(cells[map[k]])});
+              if(map.exp!=null)exp=cells[map.exp]||'';
+            }else{
+              stem=cells[0]||'';ans='';var ai=-1;
+              for(var j=cells.length-1;j>=1;j--){if(/^([A-Da-d]|√|×|x|✓|true|false|正确|错误|对|错)$/.test(cells[j])){ai=j;break}}
+              if(ai>=1){ans=cells[ai];opts=cells.slice(1,5).filter(Boolean);if(cells[ai+1])exp=cells[ai+1]}
+              else if(cells.length>=2&&/^(√|×|x|✓|true|false|正确|错误|对|错)$/i.test(cells[cells.length-1])){ans=cells[cells.length-1];stem=cells[0]}
+            }
+            ans=normAns(ans);if(!stem||!/^([A-D]|true|false)$/.test(ans))return;
+            var isJudge=/判断|true|false/i.test(type)||ans==='true'||ans==='false';
+            out.push({id:sn+'_'+r,bank:'',set:isJudge?'判断题':'选择题',num:out.length+1,type:isJudge?'judge':'choice',stem:stem.replace(/\s+/g,' ').trim(),options:isJudge?[]:opts,answer:ans,explanation:exp,note:''});
+          });
+        });
+        resolve(out);
+      }catch(e){reject(e)}
+    };
+    reader.onerror=function(){reject(new Error('表格文件读取失败'))};reader.readAsArrayBuffer(file);
+  });
+}
+async function doImport(){
+  var input=document.getElementById('importFile'),files=input?Array.prototype.slice.call(input.files||[]):[];
+  if(!files.length){alert('请先选择 Word、PDF、Excel 或 CSV 文件');return}
+  var done=[],failed=[];
+  for(var i=0;i<files.length;i++){
+    var f=files[i],ext=(f.name.match(/\.([^.]+)$/)||['',''])[1].toLowerCase();setImportStatus('正在解析：'+f.name);
+    try{
+      if(!/^(docx|pdf|xlsx|xls|csv)$/.test(ext))throw new Error('不支持的格式 .'+ext);
+      var qs=[];
+      if(ext==='docx')qs=parseQuestionsFromText(await extractDocx(f));
+      else if(ext==='pdf')qs=parseQuestionsFromText(await extractPdf(f));
+      else qs=await extractExcel(f);
+      if(!qs.length)throw new Error('未识别到题目，请确认文件包含题干、选项和答案');
+      var bankId='imp_'+Date.now()+'_'+i;
+      DATA.banks=DATA.banks.filter(function(b){return b.name!==f.name});
+      var bank={id:bankId,name:f.name,source:f.name,desc:'导入文件：'+f.name,questions:[]};
+      qs.forEach(function(q,j){q.id=bankId+'_'+(j+1);q.bank=bankId;bank.questions.push(q)});
+      DATA.banks.push(bank);done.push(f.name+'（'+qs.length+'题）');
+    }catch(e){failed.push(f.name+'：'+(e.message||e))}
+  }
+  if(done.length){DATA.version='本机导入';localStorage.setItem(BKEY,JSON.stringify(DATA));rebuildData();view='home';render()}
+  setImportStatus((done.length?'已生成：'+done.join('、'):'')+(failed.length?'　失败：'+failed.join('；'):''));
+  if(done.length)alert('导入完成\n'+done.join('\n')+(failed.length?'\n\n失败：\n'+failed.join('\n'):''));
+  else alert('导入失败\n'+failed.join('\n'));
 }
 init();
 </script>
